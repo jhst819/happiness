@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>즐거운 목욕탕 - 머리 감기 게임 (태블릿용)</title>
+    
+    <!-- 스타일 및 기능 라이브러리 불러오기 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* 터치 시 화면 드래그나 확대 방지 (전자칠판/태블릿 최적화) */
+        body { 
+            touch-action: none; 
+            user-select: none; 
+            -webkit-user-select: none; 
+            background-color: #cbd5e1; /* 화면 밖 배경색 */
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        /* 거품 문지르기 영역에서 브라우저 기본 동작 완벽 차단 */
+        .rub-area {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="w-full h-full flex justify-center items-center p-2 lg:p-6"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const baseShopItems = [
+            { id: 'shampoo', icon: '🧴', name: '샴푸', required: true },
+            { id: 'towel', icon: '🧻', name: '수건', required: true },
+            { id: 'conditioner', icon: '🧴', name: '린스', required: true },
+            { id: 'dryer', icon: '💨', name: '드라이기', required: true },
+            { id: 'milk', icon: '🧃', name: '바나나우유', required: false },
+            { id: 'egg', icon: '🥚', name: '구운계란', required: false },
+            { id: 'sikhye', icon: '🥤', name: '식혜', required: false },
+            { id: 'mud', icon: '🟤', name: '머드팩', required: false }
+        ];
+
+        function WashingHairGame() {
+            // 게임 전체 상태 관리
+            const [step, setStep] = useState('intro'); // intro, shop, wet, pump, lather, rinse, done
+            const [playerName, setPlayerName] = useState('');
+            const [hairType, setHairType] = useState(null); // 'short', 'long'
+            const [touchSense, setTouchSense] = useState(null); // 'sensitive', 'insensitive'
+            
+            // 1단계: 매점 상태
+            const [basket, setBasket] = useState([]);
+            const [shopItems, setShopItems] = useState([]);
+            
+            // 처음 렌더링 시 및 리셋 시 아이템 섞기
+            useEffect(() => {
+                setShopItems([...baseShopItems].sort(() => Math.random() - 0.5));
+            }, []);
+            
+            // 2단계: 물 적시기 및 온도 상태
+            const [waterOn, setWaterOn] = useState(false);
+            const [waterTemp, setWaterTemp] = useState(10); // 0(Cold) ~ 100(Hot)
+            
+            // 3단계: 샴푸 상태
+            const [pumpCount, setPumpCount] = useState(0);
+            const requiredPumps = hairType === 'long' ? 2 : 1;
+            
+            // 4, 5단계: 거품 상태
+            const [foamLevel, setFoamLevel] = useState(0); // 0 ~ 100
+
+            // 리셋 함수
+            const handleReset = () => {
+                setStep('intro');
+                setPlayerName('');
+                setHairType(null);
+                setTouchSense(null);
+                setBasket([]);
+                setShopItems([...baseShopItems].sort(() => Math.random() - 0.5));
+                setWaterOn(false);
+                setWaterTemp(10);
+                setPumpCount(0);
+                setFoamLevel(0);
+            };
+
+            // 이전 단계로 이동
+            const handlePrev = () => {
+                if(step === 'shop') setStep('intro');
+                else if(step === 'wet') setStep('shop');
+                else if(step === 'pump') setStep('wet');
+                else if(step === 'lather') setStep('pump');
+                else if(step === 'rinse') setStep('lather');
+            };
+
+            // 문지르기 이벤트 핸들러 (예민/둔감 반영 및 헹구기 온도 검사)
+            const handleRubbing = (e) => {
+                const fillRate = touchSense === 'sensitive' ? 3 : 0.5; // 예민하면 3씩, 둔감하면 0.5씩 증감
+
+                if (step === 'lather') {
+                    setFoamLevel((prev) => Math.min(prev + fillRate, 100));
+                } else if (step === 'rinse' && waterOn && waterTemp >= 35 && waterTemp <= 65) {
+                    // 물이 켜져 있고, 온도가 따뜻할 때만 거품이 씻겨 내려감
+                    setFoamLevel((prev) => Math.max(prev - fillRate, 0));
+                }
+            };
+
+            // 매점 바구니 확인 로직
+            const requiredItemsCount = basket.filter(id => baseShopItems.find(i => i.id === id)?.required).length;
+            const wrongItemsCount = basket.filter(id => !baseShopItems.find(i => i.id === id)?.required).length;
+            const isBasketPerfect = requiredItemsCount === 4 && wrongItemsCount === 0;
+
+            // 물 온도 판별 로직
+            const isTempPerfect = waterTemp >= 35 && waterTemp <= 65;
+
+            // 현재 상태에 따른 표정 결정
+            let currentExpression = 'normal';
+            if ((step === 'wet' || step === 'rinse') && waterOn) {
+                if (waterTemp < 35) currentExpression = 'cold';
+                else if (waterTemp > 65) currentExpression = 'hot';
+                else currentExpression = 'happy';
+            } else if (step === 'done') {
+                currentExpression = 'happy';
+            }
+
+            // 캐릭터 렌더링 컴포넌트
+            const CharacterHead = ({ foam, expression = 'normal' }) => {
+                let faceColor = 'bg-orange-200';
+                let eyes = (
+                    <>
+                        <div className="w-4 h-4 bg-gray-800 rounded-full" />
+                        <div className="w-4 h-4 bg-gray-800 rounded-full" />
+                    </>
+                );
+                let mouth = null;
+
+                if (expression === 'cold') {
+                    faceColor = 'bg-blue-300';
+                    eyes = (
+                        <>
+                            <span className="text-3xl font-bold text-gray-800">＞</span>
+                            <span className="text-3xl font-bold text-gray-800">＜</span>
+                        </>
+                    );
+                    mouth = <div className="text-2xl font-bold text-blue-900 mt-1">〰️</div>;
+                } else if (expression === 'hot') {
+                    faceColor = 'bg-red-400';
+                    eyes = (
+                        <>
+                            <span className="text-3xl font-bold text-gray-800">＞</span>
+                            <span className="text-3xl font-bold text-gray-800">＜</span>
+                        </>
+                    );
+                    mouth = <div className="text-2xl font-bold text-red-900 mt-1">ㅁ</div>;
+                } else if (expression === 'happy') {
+                    faceColor = 'bg-orange-200';
+                    eyes = (
+                        <>
+                            <span className="text-4xl font-bold text-gray-800 -translate-y-1">^</span>
+                            <span className="text-4xl font-bold text-gray-800 -translate-y-1">^</span>
+                        </>
+                    );
+                    mouth = <div className="text-2xl font-bold text-orange-900 mt-1">▽</div>;
+                }
+
+                return (
+                <div className="relative w-64 h-64 mx-auto mt-8 flex flex-col items-center transform scale-110">
+                    {/* 장발 양옆 머리 */}
+                    {hairType === 'long' && (
+                    <div className="absolute top-1/2 left-4 right-4 h-40 bg-amber-800 rounded-b-3xl -z-10" />
+                    )}
+                    
+                    {/* 윗머리 */}
+                    <div className="w-40 h-24 bg-amber-800 rounded-t-full z-10" />
+                    
+                    {/* 얼굴 */}
+                    <div className={`w-32 h-32 ${faceColor} rounded-b-full z-10 flex flex-col justify-center items-center transition-colors duration-500`}>
+                        <div className="flex justify-center items-center gap-6 h-8 mt-2">
+                            {eyes}
+                        </div>
+                        <div className="h-6 flex items-center justify-center mt-1">
+                            {mouth}
+                        </div>
+                    </div>
+
+                    {/* 거품 시각화 */}
+                    {foam > 0 && (
+                    <div 
+                        className="absolute top-0 w-48 h-48 pointer-events-none z-20 flex flex-wrap justify-center items-center transition-opacity"
+                        style={{ opacity: foam / 100 }}
+                    >
+                        <span className="text-5xl absolute -top-4 left-4">🫧</span>
+                        <span className="text-6xl absolute top-4 right-0">🫧</span>
+                        <span className="text-4xl absolute top-12 -left-4">🫧</span>
+                        <span className="text-7xl absolute top-10 right-10">🫧</span>
+                        <span className="text-5xl absolute top-20 left-10">🫧</span>
+                        <span className="text-6xl absolute -top-8 left-16">🫧</span>
+                    </div>
+                    )}
+                </div>
+                );
+            };
+
+            return (
+                <div className="w-full max-w-7xl h-[95vh] bg-blue-50 text-gray-800 font-sans rounded-3xl shadow-2xl flex flex-col overflow-hidden select-none border-4 border-blue-300">
+                    
+                    {/* 상단 네비게이션 헤더 */}
+                    <div className="bg-blue-500 text-white flex justify-between items-center px-6 py-4 rounded-t-2xl shrink-0">
+                        <button 
+                            onClick={handleReset}
+                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-xl font-bold text-lg transition-colors flex items-center gap-2"
+                        >
+                            <span>⟲ 처음으로</span>
+                        </button>
+                        
+                        <h1 className="text-3xl font-bold">🧼 즐거운 목욕탕 🧴</h1>
+                        
+                        <button 
+                            onClick={handlePrev}
+                            className={`px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-xl font-bold text-lg transition-colors flex items-center gap-2 ${step === 'intro' || step === 'done' ? 'invisible' : 'visible'}`}
+                        >
+                            <span>← 이전으로</span>
+                        </button>
+                    </div>
+
+                    {/* 메인 콘텐츠 영역 (단계별 화면 렌더링) */}
+                    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
+                        
+                        {/* ================= 도입부 ================= */}
+                        {step === 'intro' && (
+                            <div className="flex-1 flex flex-col justify-center items-center gap-8">
+                                <h2 className="text-4xl font-bold text-blue-800">게임을 준비해 볼까요?</h2>
+                                
+                                <div className="flex w-full justify-center gap-6 items-stretch">
+                                    {/* 이름 입력 */}
+                                    <div className="flex flex-col items-center gap-4 bg-white p-6 rounded-2xl shadow-md border-2 border-green-200">
+                                        <h3 className="text-2xl font-bold bg-green-100 px-4 py-2 rounded-lg w-full text-center">1. 내 이름</h3>
+                                        <div className="flex-1 flex items-center justify-center">
+                                            <input 
+                                                type="text" 
+                                                value={playerName} 
+                                                onChange={(e) => setPlayerName(e.target.value)} 
+                                                placeholder="이름 입력" 
+                                                className="text-3xl p-4 border-4 border-gray-200 rounded-2xl text-center w-48 outline-none focus:border-green-400 transition-colors"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* 머리 스타일 선택 */}
+                                    <div className="flex flex-col items-center gap-4 bg-white p-6 rounded-2xl shadow-md border-2 border-amber-200">
+                                        <h3 className="text-2xl font-bold bg-amber-100 px-4 py-2 rounded-lg w-full text-center">2. 머리 길이</h3>
+                                        <div className="flex gap-4">
+                                            <button 
+                                                onClick={() => setHairType('short')}
+                                                className={`p-6 border-4 rounded-2xl flex flex-col items-center transition-all ${hairType === 'short' ? 'border-amber-500 bg-amber-50 scale-105' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                                            >
+                                                <div className="text-7xl mb-2">🧑</div>
+                                                <span className="font-bold text-xl">단발 머리</span>
+                                            </button>
+                                            <button 
+                                                onClick={() => setHairType('long')}
+                                                className={`p-6 border-4 rounded-2xl flex flex-col items-center transition-all ${hairType === 'long' ? 'border-amber-500 bg-amber-50 scale-105' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                                            >
+                                                <div className="text-7xl mb-2">👧</div>
+                                                <span className="font-bold text-xl">장발 머리</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* 터치 민감도 선택 */}
+                                    <div className="flex flex-col items-center gap-4 bg-white p-6 rounded-2xl shadow-md border-2 border-purple-200">
+                                        <h3 className="text-2xl font-bold bg-purple-100 px-4 py-2 rounded-lg w-full text-center">3. 터치 민감도</h3>
+                                        <div className="flex gap-4">
+                                            <button 
+                                                onClick={() => setTouchSense('sensitive')}
+                                                className={`p-6 border-4 rounded-2xl flex flex-col items-center transition-all ${touchSense === 'sensitive' ? 'border-purple-500 bg-purple-50 scale-105' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                                            >
+                                                <div className="text-6xl mb-4">👆✨</div>
+                                                <span className="font-bold text-xl">예민 모드</span>
+                                                <span className="text-sm text-gray-500 mt-1">조금만 문질러도 됨</span>
+                                            </button>
+                                            <button 
+                                                onClick={() => setTouchSense('insensitive')}
+                                                className={`p-6 border-4 rounded-2xl flex flex-col items-center transition-all ${touchSense === 'insensitive' ? 'border-purple-500 bg-purple-50 scale-105' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                                            >
+                                                <div className="text-6xl mb-4">🖐️💦</div>
+                                                <span className="font-bold text-xl">둔감 모드</span>
+                                                <span className="text-sm text-gray-500 mt-1">열심히 문질러야 함</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 시작 버튼 */}
+                                <button 
+                                    onClick={() => setStep('shop')}
+                                    disabled={!hairType || !touchSense || !playerName.trim()}
+                                    className={`px-12 py-6 rounded-2xl font-bold text-3xl transition-all ${hairType && touchSense && playerName.trim() ? 'bg-blue-600 text-white hover:scale-105 cursor-pointer shadow-lg animate-pulse' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
+                                >
+                                    목욕탕으로 출발! ➔
+                                </button>
+                            </div>
+                        )}
+
+                        {/* ================= 1단계: 매점 ================= */}
+                        {step === 'shop' && (
+                            <div className="flex-1 flex flex-col">
+                                <h2 className="text-3xl font-bold text-center mb-6 bg-yellow-100 py-3 rounded-xl shrink-0">
+                                    🛒 1단계: 목욕탕 매점 (필요한 물건 4가지를 담으세요)
+                                </h2>
+                                
+                                <div className="flex-1 flex gap-8 min-h-0">
+                                    {/* 왼쪽 아이템 목록 */}
+                                    <div className="flex-[3] grid grid-cols-4 grid-rows-2 gap-4">
+                                        {shopItems.map(item => (
+                                            <button
+                                                key={item.id}
+                                                onClick={() => {
+                                                    if (basket.includes(item.id)) setBasket(basket.filter(i => i !== item.id));
+                                                    else setBasket([...basket, item.id]);
+                                                }}
+                                                className={`flex flex-col items-center justify-center p-4 rounded-2xl border-4 transition-all ${
+                                                    basket.includes(item.id) ? 'border-green-500 bg-green-50 scale-95 shadow-inner' : 'border-gray-300 bg-white hover:border-blue-400 shadow-md'
+                                                }`}
+                                            >
+                                                <div className="text-6xl mb-4">{item.icon}</div>
+                                                <div className="text-2xl font-bold">{item.name}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {/* 오른쪽 장바구니 */}
+                                    <div className="flex-[1.5] bg-gray-100 rounded-2xl border-4 border-dashed border-gray-400 p-6 flex flex-col items-center overflow-y-auto">
+                                        <h3 className="text-2xl font-bold mb-6">🧺 내 목욕 바구니</h3>
+                                        <div className="flex flex-wrap justify-center gap-4 mb-auto">
+                                            {basket.length === 0 && <span className="text-gray-400 text-xl">비어있어요</span>}
+                                            {basket.map(id => {
+                                                const item = shopItems.find(i => i.id === id);
+                                                return <div key={id} className="text-5xl bg-white p-3 rounded-xl shadow">{item.icon}</div>;
+                                            })}
+                                        </div>
+
+                                        {/* 피드백 메시지 및 다음 버튼 */}
+                                        <div className="w-full text-center mt-6 shrink-0">
+                                            {wrongItemsCount > 0 && (
+                                                <div className="text-red-500 font-bold text-xl bg-red-100 p-3 rounded-xl mb-4">
+                                                    앗, 목욕에 필요 없는 물건이 있어요!
+                                                </div>
+                                            )}
+                                            {requiredItemsCount < 4 && wrongItemsCount === 0 && basket.length > 0 && (
+                                                <div className="text-blue-500 font-bold text-xl bg-blue-100 p-3 rounded-xl mb-4">
+                                                    필요한 물건을 더 담아주세요.
+                                                </div>
+                                            )}
+                                            {isBasketPerfect && (
+                                                <button 
+                                                    onClick={() => setStep('wet')}
+                                                    className="w-full py-6 bg-blue-600 text-white rounded-2xl font-bold text-2xl shadow-lg animate-bounce"
+                                                >
+                                                    목욕탕 들어가기 ➔
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* ================= 2-1단계: 물 적시기 ================= */}
+                        {step === 'wet' && (
+                            <div className="flex-1 flex flex-col">
+                                <h2 className="text-3xl font-bold text-center mb-8 bg-blue-100 py-3 rounded-xl shrink-0">
+                                    🚿 2단계: 머리 적시기 (따뜻한 물을 트세요)
+                                </h2>
+                                
+                                <div className="flex-1 flex items-center justify-around">
+                                    {/* 좌측: 샤워기와 사람 모양 */}
+                                    <div className="flex flex-col items-center relative h-full justify-center">
+                                        <button 
+                                            onClick={() => setWaterOn(!waterOn)}
+                                            className={`w-40 h-40 rounded-full flex flex-col justify-center items-center border-8 shadow-xl transition-colors z-20 ${
+                                                waterOn ? 'bg-blue-100 border-blue-400' : 'bg-gray-100 border-gray-300'
+                                            }`}
+                                        >
+                                            <span className="text-6xl mb-2">🚿</span>
+                                            <span className="font-bold text-xl">{waterOn ? '물 끄기' : '물 틀기'}</span>
+                                        </button>
+                                        
+                                        <div className={`flex gap-4 my-2 transition-opacity z-30 ${waterOn ? 'opacity-100' : 'opacity-0'}`}>
+                                            <div className="w-2 h-16 bg-blue-400 animate-pulse"></div>
+                                            <div className="w-2 h-24 bg-blue-500 animate-pulse delay-75"></div>
+                                            <div className="w-2 h-16 bg-blue-400 animate-pulse delay-150"></div>
+                                        </div>
+
+                                        {/* 샤워기 아래 사람 모양 추가 */}
+                                        <div className="transform scale-75 origin-top -mt-8 z-10 pointer-events-none">
+                                            <CharacterHead foam={0} expression={currentExpression} />
+                                        </div>
+                                    </div>
+
+                                    {/* 우측: 온도 조절기 */}
+                                    <div className="flex flex-col items-center w-[500px] bg-white p-10 rounded-3xl shadow-xl border-4 border-gray-100">
+                                        <label className="text-3xl font-bold mb-8">온도 조절하기</label>
+                                        <input 
+                                            type="range" min="0" max="100" value={waterTemp}
+                                            onChange={(e) => setWaterTemp(parseInt(e.target.value))}
+                                            className="w-full h-8 bg-gradient-to-r from-blue-500 via-green-400 to-red-500 rounded-full appearance-none cursor-pointer outline-none"
+                                        />
+                                        <div className="w-full flex justify-between text-2xl mt-4 font-bold">
+                                            <span className="text-blue-500">차가움</span>
+                                            <span className="text-green-500">따뜻함</span>
+                                            <span className="text-red-500">뜨거움</span>
+                                        </div>
+
+                                        <div className="h-20 flex items-center justify-center mt-6 w-full">
+                                            {waterOn && (
+                                                <div className={`text-2xl font-bold p-4 rounded-xl w-full text-center ${waterTemp < 35 ? 'bg-blue-100 text-blue-600' : waterTemp > 65 ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
+                                                    {waterTemp < 35 ? "앗, 차가워! 온도를 올려요." : waterTemp > 65 ? "앗, 뜨거워! 온도를 내려요." : "따뜻해요! 온도가 딱 맞아요."}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {waterOn && isTempPerfect && (
+                                            <button 
+                                                onClick={() => setStep('pump')}
+                                                className="mt-6 w-full py-4 bg-green-500 text-white rounded-xl font-bold text-2xl animate-pulse"
+                                            >
+                                                머리가 젖었어요! 다음 ➔
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* ================= 2-2단계: 샴푸 짜기 ================= */}
+                        {step === 'pump' && (
+                            <div className="flex-1 flex flex-col items-center justify-center relative">
+                                <h2 className="text-3xl font-bold text-center mb-10 bg-green-100 py-3 px-8 rounded-xl absolute top-0">
+                                    🧴 3단계: 머리 길이에 맞게 스스로 샴푸를 짜주세요!
+                                </h2>
+                                
+                                <div className="relative mt-20 cursor-pointer group" onClick={() => setPumpCount(p => p + 1)}>
+                                    <div className="text-[12rem] transition-transform group-active:scale-90">
+                                        🧴
+                                    </div>
+                                    <div className="absolute -bottom-8 left-1/2 transform -translate-x-1/2 text-2xl font-bold bg-white px-6 py-2 rounded-full shadow-md border-4 border-green-200 whitespace-nowrap">
+                                        펌프하기 (터치)
+                                    </div>
+                                </div>
+
+                                {pumpCount >= requiredPumps && (
+                                    <button 
+                                        onClick={() => setStep('lather')}
+                                        className="mt-20 px-16 py-6 bg-green-500 text-white rounded-2xl font-bold text-3xl shadow-lg animate-bounce"
+                                    >
+                                        샴푸를 다 짰어요! 거품내기 ➔
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {/* ================= 2-3단계: 거품 내기 ================= */}
+                        {step === 'lather' && (
+                            <div className="flex-1 flex flex-col">
+                                <h2 className="text-3xl font-bold text-center mb-6 bg-purple-100 py-3 rounded-xl pointer-events-none shrink-0">
+                                    🫧 4단계: 머리를 마구 문질러 거품을 내주세요!
+                                </h2>
+
+                                <div className="w-full bg-gray-200 rounded-full h-10 mb-6 pointer-events-none shadow-inner shrink-0">
+                                    <div 
+                                        className="bg-gradient-to-r from-purple-400 to-purple-600 h-10 rounded-full transition-all duration-300 flex items-center justify-center text-xl text-white font-bold"
+                                        style={{ width: `${Math.max(foamLevel, 5)}%` }}
+                                    >
+                                        {foamLevel >= 100 ? '거품이 가득 찼어요!' : `${Math.floor(foamLevel)}%`}
+                                    </div>
+                                </div>
+
+                                <div 
+                                    className="flex-1 flex justify-center items-center bg-purple-50 rounded-3xl border-8 border-dashed border-purple-200 cursor-pointer rub-area overflow-hidden"
+                                    onMouseMove={handleRubbing}
+                                    onTouchMove={handleRubbing}
+                                >
+                                    <CharacterHead foam={foamLevel} expression={currentExpression} />
+                                </div>
+
+                                {foamLevel >= 100 && (
+                                    <div className="flex justify-center mt-6 shrink-0">
+                                        <button 
+                                            onClick={() => { 
+                                                setStep('rinse'); 
+                                                setWaterOn(false); 
+                                                setWaterTemp(10); // 헹구기 단계로 갈 때 온도 차가움으로 초기화
+                                            }}
+                                            className="px-16 py-6 bg-purple-600 text-white rounded-2xl font-bold text-3xl shadow-lg animate-pulse"
+                                        >
+                                            헹구러 가기 ➔
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* ================= 2-4단계: 헹구기 ================= */}
+                        {step === 'rinse' && (
+                            <div className="flex-1 flex flex-col">
+                                <h2 className="text-3xl font-bold text-center mb-6 bg-cyan-100 py-3 rounded-xl pointer-events-none shrink-0">
+                                    💦 5단계: 따뜻한 물을 켜고 문질러서 거품을 없애주세요!
+                                </h2>
+
+                                <div className="flex-1 flex gap-8">
+                                    {/* 왼쪽: 샤워기 및 온도 조절 */}
+                                    <div className="w-[400px] flex flex-col items-center justify-center bg-white p-6 rounded-3xl shadow-xl border-4 border-cyan-100 shrink-0">
+                                        <button 
+                                            onClick={() => setWaterOn(!waterOn)}
+                                            className={`w-36 h-36 rounded-full flex flex-col justify-center items-center border-8 shadow-md transition-colors mb-6 z-20 ${
+                                                waterOn ? 'bg-cyan-100 border-cyan-400' : 'bg-gray-100 border-gray-300'
+                                            }`}
+                                        >
+                                            <span className="text-5xl mb-2">🚿</span>
+                                            <span className="font-bold text-xl">{waterOn ? '물 끄기' : '물 켜기'}</span>
+                                        </button>
+
+                                        <label className="text-2xl font-bold mb-4">온도 다시 조절하기</label>
+                                        <input 
+                                            type="range" min="0" max="100" value={waterTemp}
+                                            onChange={(e) => setWaterTemp(parseInt(e.target.value))}
+                                            className="w-full h-6 bg-gradient-to-r from-blue-500 via-green-400 to-red-500 rounded-full appearance-none cursor-pointer outline-none mb-2"
+                                        />
+                                        <div className="w-full flex justify-between text-lg font-bold mb-4">
+                                            <span className="text-blue-500">차가움</span>
+                                            <span className="text-green-500">따뜻함</span>
+                                            <span className="text-red-500">뜨거움</span>
+                                        </div>
+
+                                        <div className="h-24 flex items-center justify-center w-full">
+                                            {waterOn && (
+                                                <div className={`text-lg font-bold p-3 rounded-xl w-full text-center ${waterTemp < 35 ? 'bg-blue-100 text-blue-600' : waterTemp > 65 ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
+                                                    {waterTemp < 35 ? "차가워요! 온도를 올려요." : waterTemp > 65 ? "뜨거워요! 온도를 내려요." : "따뜻해요! 거품을 문질러요."}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* 오른쪽: 거품 바 및 머리 헹구기 영역 */}
+                                    <div className="flex-1 flex flex-col overflow-hidden">
+                                        <div className="w-full bg-cyan-200 rounded-full h-10 mb-6 pointer-events-none relative overflow-hidden shadow-inner border-2 border-cyan-300 shrink-0">
+                                            <div 
+                                                className="bg-gray-100 h-full absolute right-0 transition-all duration-300"
+                                                style={{ width: `${100 - foamLevel}%` }}
+                                            ></div>
+                                            <div className="absolute inset-0 flex items-center justify-center text-xl font-bold text-cyan-900">
+                                                {foamLevel <= 0 ? '깨끗해졌어요!' : '따뜻한 물을 켜고 거품 문지르기'}
+                                            </div>
+                                        </div>
+
+                                        <div 
+                                            className="flex-1 flex justify-center items-center bg-cyan-50 rounded-3xl border-8 border-dashed border-cyan-200 relative cursor-pointer rub-area overflow-hidden"
+                                            onMouseMove={handleRubbing}
+                                            onTouchMove={handleRubbing}
+                                        >
+                                            {waterOn && (
+                                                <div className="absolute top-10 flex gap-8 pointer-events-none z-30 opacity-70">
+                                                    <div className="w-3 h-48 bg-cyan-400 animate-pulse"></div>
+                                                    <div className="w-3 h-64 bg-cyan-300 animate-pulse delay-75"></div>
+                                                    <div className="w-3 h-56 bg-cyan-500 animate-pulse delay-150"></div>
+                                                    <div className="w-3 h-48 bg-cyan-400 animate-pulse delay-75"></div>
+                                                </div>
+                                            )}
+                                            <CharacterHead foam={foamLevel} expression={currentExpression} />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {foamLevel <= 0 && (
+                                    <div className="flex justify-center mt-6 shrink-0">
+                                        <button 
+                                            onClick={() => setStep('done')}
+                                            className="px-16 py-6 bg-cyan-600 text-white rounded-2xl font-bold text-3xl shadow-lg animate-bounce"
+                                        >
+                                            완료 ➔
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* ================= 성공 화면 ================= */}
+                        {step === 'done' && (
+                            <div className="flex-1 flex flex-col items-center justify-center">
+                                <div className="text-8xl mb-8 animate-bounce">✨🛁✨</div>
+                                <h2 className="text-5xl font-bold text-blue-700 mb-8">샴푸왕 {playerName || '친구'}! 참 잘했어요!</h2>
+                                
+                                <div className="text-2xl text-gray-800 mb-12 bg-yellow-100 p-8 rounded-3xl border-4 border-yellow-300 shadow-lg text-center leading-relaxed">
+                                    장바구니에 목욕 용품도 잘 챙겼고,<br/>
+                                    알맞은 온도로 물을 맞춰 머리를 적셨어요.<br/>
+                                    스스로 샴푸를 짜고, 깨끗하게 머리를 감은 우리 친구 최고예요!
+                                </div>
+
+                                <button 
+                                    onClick={handleReset}
+                                    className="px-16 py-6 bg-yellow-400 text-yellow-900 hover:bg-yellow-500 rounded-3xl font-bold text-3xl shadow-xl transition-transform hover:scale-105"
+                                >
+                                    다시 한 번 해볼까요? ⟲
+                                </button>
+                            </div>
+                        )}
+
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<WashingHairGame />);
+    </script>
+</body>
+</html>
